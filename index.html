@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tracker 2027">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>75 Hard &amp; Fitness</title>
+<style>
+:root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--text:#000;--dim:#6c6c70;--line:#dcdce0;--accent:#007aff;--on:#34c759;--bad:#d70015;--good:#1a8a3a}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#fff;--dim:#98989f;--line:#38383a;--accent:#0a84ff;--on:#30d158;--bad:#ff453a;--good:#30d158}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:17px -apple-system,system-ui,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 130px)}
+main{max-width:520px;margin:auto}
+h1{font-size:22px;text-align:center;margin:4px 0 16px}
+h2{font-size:13px;text-transform:uppercase;color:var(--dim);font-weight:500;margin:22px 14px 7px}
+.card{background:var(--card);border-radius:12px;padding:0 14px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:46px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.val{color:var(--dim)}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;flex:none;width:51px;height:31px;border-radius:16px;background:var(--line);position:relative;margin:0;transition:background .2s}
+input[type=checkbox]::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;transition:left .2s}
+input[type=checkbox]:checked{background:var(--on)}
+input[type=checkbox]:checked::after{left:22px}
+input[type=text],textarea{font:inherit;color:inherit;background:none;border:0;outline:0}
+input[type=text]{width:110px;text-align:right;min-height:44px}
+textarea{width:100%;min-height:80px;padding:12px 0;resize:vertical}
+button,select{font:inherit;color:var(--accent);background:none;border:0;padding:10px 4px}
+button:disabled{opacity:.35}
+button{white-space:nowrap}
+#dayNav{font-size:15px}#dayNav select{font-size:16px;min-width:0}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:0 16px env(safe-area-inset-bottom)}
+.bar div{display:flex;justify-content:space-between;align-items:center;max-width:520px;margin:auto}
+.tabs button{flex:1;color:var(--dim)}
+.tabs button.active{color:var(--accent);font-weight:600}
+.good{color:var(--good);font-weight:600}.bad{color:var(--bad);font-weight:600}
+.month{padding:12px 0;border-bottom:1px solid var(--line)}
+.month:last-child{border-bottom:0}
+.month .top{display:flex;justify-content:space-between;font-weight:600}
+progress{width:100%;accent-color:var(--accent)}
+.small{font-size:13px;color:var(--dim)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>75 Hard &amp; Fitness</h1>
+
+<section id="daily">
+  <h2 id="dayTitle"></h2>
+  <div class="card">
+    <div class="row"><span>Score</span><span class="val" id="score"></span></div>
+    <div class="row good" id="perfect">Perfect Day</div>
+  </div>
+  <h2>Daily Habits</h2>
+  <div class="card" id="habits"></div>
+  <h2>Calories (Target: 2000)</h2>
+  <div class="card">
+    <div id="meals"></div>
+    <div id="totals">
+      <div class="row"><span>Total Calories</span><span class="val" id="total"></span></div>
+      <div class="row"><span>Difference</span><span class="val" id="diff"></span></div>
+      <div class="row" id="status"></div>
+    </div>
+  </div>
+  <h2>Notes</h2>
+  <div class="card"><textarea id="notes" placeholder="Optional notes"></textarea></div>
+</section>
+
+<section id="dash" hidden>
+  <div id="stats"></div>
+  <h2>Backup</h2>
+  <div class="card">
+    <div class="row"><button id="backup">Save a backup</button></div>
+    <div class="row"><button id="restore">Restore from a backup</button></div>
+  </div>
+  <p class="small">Your entries are stored only on this phone. Save a backup to Files now and then.</p>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+</section>
+</main>
+
+<nav class="bar">
+  <div id="dayNav">
+    <button id="prev">Prev Day</button>
+    <select id="jump" aria-label="Jump to Day"></select>
+    <button id="today">Today</button>
+    <button id="next">Next Day</button>
+  </div>
+  <div class="tabs">
+    <button id="tabDaily" class="active">Daily</button>
+    <button id="tabDash">Dashboard</button>
+  </div>
+</nav>
+
+<script>
+const KEY = 'tracker2027';
+const HABITS = [
+  ['calories2000','2000 Calories'],['walk6Miles','6 Miles of Walking'],['noTakeaways','No Takeaways'],
+  ['noSpendExceptBills','No Money Spent (Unless Bills)'],['trackedSpending','Tracked Any Spending'],
+  ['liftedWeights','Lifted Weights'],['water3L','3L of Water'],['walkDog','Walk the Dog'],['showerDaily','Shower Daily']
+];
+const MEALS = [['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner'],['snacks','Snacks']];
+const DAY = 86400000;
+const START = Date.UTC(2026,11,28);
+const COUNT = (Date.UTC(2027,11,31) - START) / DAY + 1;
+const $ = id => document.getElementById(id);
+const dateOf = i => START + i * DAY;
+const fmt = (ms, opts) => new Date(ms).toLocaleDateString('en-GB', {timeZone:'UTC', ...opts});
+const todayMs = () => { const n = new Date(); return Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()); };
+const todayIndex = () => Math.min(COUNT - 1, Math.max(0, (todayMs() - START) / DAY));
+
+const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+function load() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(KEY);
+    const d = JSON.parse(raw || '{}');
+    if (isObject(d)) return d;
+  } catch (e) {}
+  try { if (raw) localStorage.setItem(KEY + '_backup', raw); } catch (e) {}
+  return {};
+}
+let data = load();
+let warned = false;
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(data)); }
+  catch (e) { if (!warned) { warned = true; alert('Could not save. Check you are not in Private Browsing.'); } }
+}
+
+const day = i => data[i + 1] || {};
+function set(field, value) {
+  (data[index + 1] ||= {})[field] = value;
+  save();
+  summary();
+}
+const score = d => HABITS.filter(([k]) => d[k] === true).length;
+const calories = d => {
+  const v = MEALS.map(([k]) => d[k]).filter(Number.isFinite);
+  return v.length ? v.reduce((a, b) => a + b, 0) : null;
+};
+
+let index = todayIndex();
+let openedOn = todayMs();
+
+function row(label, input) {
+  const l = document.createElement('label');
+  l.className = 'row';
+  const s = document.createElement('span');
+  s.textContent = label;
+  l.append(s, input);
+  return l;
+}
+for (const [key, label] of HABITS) {
+  const box = document.createElement('input');
+  box.type = 'checkbox'; box.id = key;
+  box.onchange = () => set(key, box.checked);
+  $('habits').append(row(label, box));
+}
+for (const [key, label] of MEALS) {
+  const field = document.createElement('input');
+  field.type = 'text'; field.inputMode = 'numeric'; field.placeholder = '0'; field.id = key;
+  field.oninput = () => {
+    field.value = field.value.replace(/\D/g, '').slice(0, 5);
+    set(key, field.value === '' ? null : Number(field.value));
+  };
+  $('meals').append(row(label, field));
+}
+$('notes').oninput = () => set('notes', $('notes').value);
+for (let i = 0; i < COUNT; i++)
+  $('jump').add(new Option(`Day ${i + 1} • ${fmt(dateOf(i), {day:'numeric', month:'short'})}`, i));
+
+function summary() {
+  const d = day(index), n = score(d), total = calories(d);
+  $('score').textContent = `${n} / ${HABITS.length}`;
+  $('perfect').hidden = n !== HABITS.length;
+  $('totals').hidden = total === null;
+  if (total !== null) {
+    $('total').textContent = total;
+    $('diff').textContent = 2000 - total;
+    $('status').textContent = total <= 2000 ? 'Calories Hit' : 'Over Target';
+    $('status').className = 'row ' + (total <= 2000 ? 'good' : 'bad');
+  }
+}
+function show() {
+  const d = day(index);
+  $('dayTitle').textContent = `Day ${index + 1} — ${fmt(dateOf(index), {weekday:'short', day:'numeric', month:'short', year:'numeric'})}`;
+  for (const [k] of HABITS) $(k).checked = d[k] === true;
+  for (const [k] of MEALS) $(k).value = Number.isFinite(d[k]) ? d[k] : '';
+  $('notes').value = d.notes || '';
+  $('jump').value = index;
+  $('prev').disabled = index === 0;
+  $('next').disabled = index === COUNT - 1;
+  summary();
+}
+function go(i) { document.activeElement.blur(); index = i; show(); scrollTo(0, 0); }
+
+function statsFor(indexes) {
+  const days = indexes.map(day);
+  const checks = days.reduce((a, d) => a + score(d), 0);
+  const cals = days.map(calories).filter(c => c !== null);
+  return {
+    count: days.length, checks,
+    perfect: days.filter(d => score(d) === HABITS.length).length,
+    rate: checks / (days.length * HABITS.length),
+    average: cals.length ? Math.trunc(cals.reduce((a, b) => a + b, 0) / cals.length) : null
+  };
+}
+function dashboard() {
+  const elapsed = [...Array(COUNT).keys()].filter(i => dateOf(i) <= todayMs());
+  if (!elapsed.length) {
+    $('stats').innerHTML = '<div class="card"><p>Your stats will appear from 28 December 2026.</p></div>';
+    return;
+  }
+  const all = statsFor(elapsed);
+  let list = elapsed.slice();
+  const last = list[list.length - 1];
+  if (dateOf(last) === todayMs() && score(day(last)) < HABITS.length) list.pop();
+  let streak = 0;
+  while (list.length && score(day(list.pop())) === HABITS.length) streak++;
+
+  const months = {};
+  for (const i of elapsed) (months[fmt(dateOf(i), {month:'long', year:'numeric'})] ||= []).push(i);
+  const pct = r => Math.round(r * 100) + '%';
+  const line = (a, b) => `<div class="row"><span>${a}</span><span class="val">${b}</span></div>`;
+  $('stats').innerHTML =
+    '<h2>So far</h2><div class="card">' +
+    line('Completion', pct(all.rate)) + line('Perfect Days', `${all.perfect} / ${all.count}`) +
+    line('Current Streak', streak) + line('Checkmarks', `${all.checks} / ${all.count * HABITS.length}`) +
+    '</div><h2>Monthly Breakdown</h2><div class="card">' +
+    Object.entries(months).map(([name, ids]) => {
+      const m = statsFor(ids);
+      return `<div class="month"><div class="top"><span>${name}</span><span>${pct(m.rate)}</span></div>` +
+        `<progress value="${m.rate}" max="1"></progress>` +
+        `<div class="small">Perfect days: ${m.perfect} of ${m.count}</div>` +
+        (m.average === null ? '' : `<div class="small">Average calories: ${m.average}</div>`) + '</div>';
+    }).join('') + '</div>';
+}
+function tab(dash) {
+  document.activeElement.blur();
+  $('daily').hidden = dash; $('dayNav').hidden = dash; $('dash').hidden = !dash;
+  $('tabDaily').className = dash ? '' : 'active';
+  $('tabDash').className = dash ? 'active' : '';
+  if (dash) dashboard();
+  scrollTo(0, 0);
+}
+
+$('prev').onclick = () => go(index - 1);
+$('next').onclick = () => go(index + 1);
+$('today').onclick = () => go(todayIndex());
+$('jump').onchange = () => go(Number($('jump').value));
+$('tabDaily').onclick = () => tab(false);
+$('tabDash').onclick = () => tab(true);
+
+$('backup').onclick = async () => {
+  const name = `tracker-backup-${new Date(todayMs()).toISOString().slice(0, 10)}.json`;
+  const file = new File([JSON.stringify(data)], name, {type:'application/json'});
+  if (navigator.canShare && navigator.canShare({files:[file]})) {
+    try { await navigator.share({files:[file]}); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file); a.download = name; a.click();
+};
+$('restore').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  if (!file) return;
+  try {
+    const d = JSON.parse(await file.text());
+    const ok = isObject(d) && Object.entries(d).every(([k, v]) => +k >= 1 && +k <= COUNT && isObject(v));
+    if (!ok) throw new Error('not a backup');
+    if (confirm('Replace everything on this phone with this backup?')) {
+      data = d; save(); show(); dashboard();
+    }
+  } catch (e) { alert('That file is not a tracker backup.'); }
+  $('file').value = '';
+};
+
+// Jump to the new day if the app was left open overnight.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && todayMs() !== openedOn) { openedOn = todayMs(); go(todayIndex()); }
+});
+
+show();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+</script>
+</body>
+</html>
