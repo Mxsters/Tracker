@@ -61,14 +61,27 @@ details[open] summary span:first-child::before{content:"▾"}
 <main>
 <h1>F&amp;F Habit Tracker</h1>
 
-<section id="daily">
-  <h2 id="dayTitle"></h2>
+<h2 id="dayTitle"></h2>
+
+<section id="checklist">
   <div class="card">
     <div class="row"><span>Score</span><span class="val" id="score"></span></div>
     <div class="row good" id="perfect">Perfect Day</div>
   </div>
   <h2>Daily Habits</h2>
   <div class="card" id="habits"></div>
+  <h2>Notes</h2>
+  <div class="card"><textarea id="notes" placeholder="Optional notes"></textarea></div>
+</section>
+
+<section id="track" hidden>
+  <h2>Weight</h2>
+  <div class="card">
+    <div class="row"><span>Unit</span><select id="unit" aria-label="Weight unit"><option value="kg">kg</option><option value="st">st and lb</option></select></div>
+    <label class="row" id="kgRow"><span>Weight (kg)</span><input type="text" id="kg" inputmode="decimal" placeholder="0"></label>
+    <label class="row" id="stRow"><span>Stone</span><input type="text" id="st" inputmode="numeric" placeholder="0"></label>
+    <label class="row" id="lbRow"><span>Pounds</span><input type="text" id="lb" inputmode="decimal" placeholder="0"></label>
+  </div>
   <h2>Calories (Target: 2000)</h2>
   <div class="card">
     <div id="meals"></div>
@@ -86,11 +99,9 @@ details[open] summary span:first-child::before{content:"▾"}
     <progress id="weekBar" max="1" value="0"></progress>
     <p id="weekMsg"></p>
   </div>
-  <h2>Notes</h2>
-  <div class="card"><textarea id="notes" placeholder="Optional notes"></textarea></div>
 </section>
 
-<section id="dash" hidden>
+<section id="data" hidden>
   <div id="stats"></div>
   <h2>Backup</h2>
   <div class="card">
@@ -110,8 +121,9 @@ details[open] summary span:first-child::before{content:"▾"}
     <button id="next">Next Day</button>
   </div>
   <div class="tabs">
-    <button id="tabDaily" class="active">Daily</button>
-    <button id="tabDash">Dashboard</button>
+    <button id="tabChecklist" class="active">Checklist</button>
+    <button id="tabTrack">Tracker</button>
+    <button id="tabData">Data</button>
   </div>
 </nav>
 
@@ -333,6 +345,57 @@ function summary() {
     $('status').className = 'row ' + (total <= 2000 ? 'good' : 'over');
   }
 }
+// Weight is stored in kg and shown in whichever unit is chosen.
+const LB_PER_KG = 2.2046226;
+let unit = 'kg';
+try { if (localStorage.getItem(KEY + '_unit') === 'st') unit = 'st'; } catch (e) {}
+function stoneParts(kg) {
+  const lb = Math.round(kg * LB_PER_KG * 10) / 10;
+  return {st: Math.floor(lb / 14), lb: +(lb % 14).toFixed(1)};
+}
+function weightText(kg) {
+  if (unit === 'kg') return `${+kg.toFixed(1)} kg`;
+  const p = stoneParts(kg);
+  return `${p.st} st ${p.lb} lb`;
+}
+function changeText(kg) {
+  const size = Math.abs(kg), sign = kg < 0 ? '−' : kg > 0 ? '+' : '';
+  if (unit === 'kg') return `${sign}${+size.toFixed(1)} kg`;
+  const p = stoneParts(size);
+  return sign + (p.st ? `${p.st} st ` : '') + `${p.lb} lb`;
+}
+function renderWeight() {
+  const kg = day(index).weight, has = Number.isFinite(kg);
+  $('unit').value = unit;
+  $('kgRow').hidden = unit !== 'kg';
+  $('stRow').hidden = $('lbRow').hidden = unit !== 'st';
+  $('kg').value = has ? +kg.toFixed(1) : '';
+  $('st').value = has ? stoneParts(kg).st : '';
+  $('lb').value = has ? stoneParts(kg).lb : '';
+}
+const number = id => {
+  const field = $(id);
+  field.value = field.value.replace(/,/g, '.').replace(/[^\d.]/g, '').slice(0, 5);
+  const n = parseFloat(field.value);
+  return Number.isFinite(n) ? n : 0;
+};
+$('kg').oninput = () => set('weight', number('kg') || null);
+$('st').oninput = $('lb').oninput = () => set('weight', (number('st') * 14 + number('lb')) / LB_PER_KG || null);
+$('unit').onchange = () => {
+  unit = $('unit').value;
+  try { localStorage.setItem(KEY + '_unit', unit); } catch (e) {}
+  renderWeight();
+};
+function weightStats() {
+  const log = [...Array(COUNT).keys()].filter(i => Number.isFinite(day(i).weight));
+  if (!log.length) return '<h2>Weight</h2><div class="card"><p>Add your weight on the Tracker tab to see your progress.</p></div>';
+  const first = day(log[0]).weight, latest = day(log[log.length - 1]).weight;
+  const line = (a, b) => `<div class="row"><span>${a}</span><span class="val">${b}</span></div>`;
+  return '<h2>Weight</h2><div class="card">' + line('Starting', weightText(first)) + line('Latest', weightText(latest)) +
+    line('Change', changeText(latest - first)) + '</div><h2>Weight History</h2><div class="card">' +
+    log.slice().reverse().map(i => line(fmt(dateOf(i), {day:'numeric', month:'short'}), weightText(day(i).weight))).join('') + '</div>';
+}
+
 function show() {
   const d = day(index);
   $('dayTitle').textContent = `Day ${index + 1} — ${fmt(dateOf(index), {weekday:'short', day:'numeric', month:'short', year:'numeric'})}`;
@@ -345,6 +408,7 @@ function show() {
   $('waterCustom').value = '';
   renderWater();
   $('notes').value = d.notes || '';
+  renderWeight();
   $('jump').value = index;
   $('prev').disabled = index === 0;
   $('next').disabled = index === COUNT - 1;
@@ -369,6 +433,10 @@ function statsFor(indexes) {
   };
 }
 function dashboard() {
+  habitStats();
+  $('stats').insertAdjacentHTML('afterbegin', weightStats());
+}
+function habitStats() {
   const elapsed = [...Array(COUNT).keys()].filter(i => dateOf(i) <= todayMs());
   if (!elapsed.length) {
     $('stats').innerHTML = '<div class="card"><p>Your stats will appear from 28 December 2026.</p></div>';
@@ -405,21 +473,23 @@ function dashboard() {
         (m.average === null ? '' : `<div class="small">Average calories: ${m.average}</div>`) + '</div>';
     }).join('') + '</div>';
 }
-function tab(dash) {
+function tab(name) {
   document.activeElement.blur();
-  $('daily').hidden = dash; $('dayNav').hidden = dash; $('dash').hidden = !dash;
-  $('tabDaily').className = dash ? '' : 'active';
-  $('tabDash').className = dash ? 'active' : '';
-  if (dash) dashboard();
+  for (const [section, button] of Object.entries(TABS)) {
+    $(section).hidden = section !== name;
+    $(button).className = section === name ? 'active' : '';
+  }
+  $('dayNav').hidden = $('dayTitle').hidden = name === 'data';
+  if (name === 'data') dashboard();
   scrollTo(0, 0);
 }
+const TABS = {checklist:'tabChecklist', track:'tabTrack', data:'tabData'};
 
 $('prev').onclick = () => go(index - 1);
 $('next').onclick = () => go(index + 1);
 $('today').onclick = () => go(todayIndex());
 $('jump').onchange = () => go(Number($('jump').value));
-$('tabDaily').onclick = () => tab(false);
-$('tabDash').onclick = () => tab(true);
+for (const [section, button] of Object.entries(TABS)) $(button).onclick = () => tab(section);
 
 $('backup').onclick = async () => {
   const name = `tracker-backup-${new Date(todayMs()).toISOString().slice(0, 10)}.json`;
