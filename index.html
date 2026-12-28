@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Tracker 2027">
+<meta name="apple-mobile-web-app-title" content="F&amp;F Habit Tracker">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<title>75 Hard &amp; Fitness</title>
+<title>F&amp;F Habit Tracker</title>
 <style>
 :root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--text:#000;--dim:#6c6c70;--line:#dcdce0;--accent:#007aff;--on:#34c759;--bad:#d70015;--good:#1a8a3a}
 @media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#fff;--dim:#98989f;--line:#38383a;--accent:#0a84ff;--on:#30d158;--bad:#ff453a;--good:#30d158}}
@@ -51,6 +51,7 @@ details[open] summary span:first-child::before{content:"▾"}
 .item{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line)}
 .item input[type=text].name{flex:1;width:0;min-width:0;text-align:left}
 .item input[type=text].cal{width:70px}
+.quick{display:flex;justify-content:space-between}
 .over{color:#b35c00;font-weight:600}
 @media (prefers-color-scheme:dark){.over{color:#ff9f0a}}
 [hidden]{display:none!important}
@@ -58,7 +59,7 @@ details[open] summary span:first-child::before{content:"▾"}
 </head>
 <body>
 <main>
-<h1>75 Hard &amp; Fitness</h1>
+<h1>F&amp;F Habit Tracker</h1>
 
 <section id="daily">
   <h2 id="dayTitle"></h2>
@@ -117,11 +118,11 @@ details[open] summary span:first-child::before{content:"▾"}
 <script>
 const KEY = 'tracker2027';
 const HABITS = [
-  ['calories2000','2000 Calories'],['walk6Miles','6K Steps'],['noTakeaways','No Takeaways'],
+  ['calories2000','Track Calories'],['walk6Miles','6K Steps'],['noTakeaways','No Takeaways'],
   ['noSpendExceptBills','No Money Spent (Unless Bills)'],['trackedSpending','Tracked Any Spending'],
   ['liftedWeights','Lifted Weights'],['water3L','3L of Water'],['walkDog','Walk the Dog'],['showerDaily','Shower Daily']
 ];
-const MEALS = [['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner'],['snacks','Snacks']];
+const MEALS = [['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner'],['snacks','Snacks'],['liquids','Liquids']];
 const DAY = 86400000;
 const START = Date.UTC(2026,11,28);
 const COUNT = (Date.UTC(2027,11,31) - START) / DAY + 1;
@@ -204,9 +205,9 @@ function renderMeal(meal) {
     const line = document.createElement('div');
     line.className = 'item';
     const name = document.createElement('input');
-    name.type = 'text'; name.className = 'name'; name.placeholder = 'Ingredient';
+    name.type = 'text'; name.className = 'name'; name.placeholder = meal === 'liquids' ? 'Drink' : 'Ingredient';
     name.value = item.name || '';
-    name.setAttribute('aria-label', 'Ingredient');
+    name.setAttribute('aria-label', name.placeholder);
     name.oninput = () => { item.name = name.value; saveItems(meal, list); };
     const cal = document.createElement('input');
     cal.type = 'text'; cal.className = 'cal'; cal.inputMode = 'numeric'; cal.placeholder = 'kcal';
@@ -233,7 +234,7 @@ function renderMeal(meal) {
 for (const [key, label] of MEALS) {
   const box = document.createElement('details');
   box.innerHTML = `<summary class="row"><span>${label}</span><span class="val" id="${key}"></span></summary>` +
-    `<div id="${key}Items"></div><button class="add">+ Add ingredient</button>`;
+    `<div id="${key}Items"></div><button class="add">+ Add ${key === 'liquids' ? 'drink' : 'ingredient'}</button>`;
   box.querySelector('.add').onclick = () => {
     const list = itemsFor(key);
     list.push({name:'', cal:null});
@@ -243,6 +244,45 @@ for (const [key, label] of MEALS) {
   };
   $('meals').append(box);
 }
+
+// Water: each drink is logged in ml. Reaching 3L ticks the habit.
+const WATER_GOAL = 3000;
+const waterLog = () => Array.isArray(day(index).waterLog) ? day(index).waterLog.filter(Number.isFinite) : [];
+const sum = list => list.reduce((a, b) => a + b, 0);
+const litres = ml => +(ml / 1000).toFixed(2) + 'L';
+const water = document.createElement('details');
+water.innerHTML = `<summary class="row"><span>Water</span><span class="val" id="waterTotal"></span></summary>
+  <progress id="waterBar" max="1" value="0"></progress>
+  <div class="quick"><button data-ml="250">+250ml</button><button data-ml="500">+500ml</button><button data-ml="750">+750ml</button></div>
+  <div class="item"><input type="text" class="name" id="waterCustom" inputmode="numeric" placeholder="Other amount (ml)" aria-label="Other amount in ml"><button id="waterAdd">Add</button></div>
+  <button id="waterUndo">Undo last drink</button>`;
+$('meals').append(water);
+function renderWater() {
+  const list = waterLog(), total = sum(list);
+  $('waterTotal').textContent = `${litres(total)} / ${litres(WATER_GOAL)}`;
+  $('waterBar').value = Math.min(1, total / WATER_GOAL);
+  $('waterUndo').disabled = !list.length;
+}
+function saveWater(list) {
+  const before = sum(waterLog()), after = sum(list);
+  (data[index + 1] ||= {}).waterLog = list;
+  // Only change the tick when crossing 3L, so a manual tick is left alone.
+  if (after >= WATER_GOAL) set('water3L', true);
+  else if (before >= WATER_GOAL) set('water3L', false);
+  else set('waterLog', list);
+  $('water3L').checked = day(index).water3L === true;
+  renderWater();
+}
+for (const button of water.querySelectorAll('[data-ml]'))
+  button.onclick = () => saveWater([...waterLog(), Number(button.dataset.ml)]);
+$('waterCustom').oninput = () => { $('waterCustom').value = $('waterCustom').value.replace(/\D/g, '').slice(0, 4); };
+$('waterAdd').onclick = () => {
+  const ml = Number($('waterCustom').value);
+  if (!ml) return;
+  $('waterCustom').value = '';
+  saveWater([...waterLog(), ml]);
+};
+$('waterUndo').onclick = () => saveWater(waterLog().slice(0, -1));
 $('notes').oninput = () => set('notes', $('notes').value);
 for (let i = 0; i < COUNT; i++)
   $('jump').add(new Option(`Day ${i + 1} • ${fmt(dateOf(i), {day:'numeric', month:'short'})}`, i));
@@ -302,6 +342,8 @@ function show() {
     $(k).closest('.row').hidden = !due.includes(k);
   }
   for (const [k] of MEALS) renderMeal(k);
+  $('waterCustom').value = '';
+  renderWater();
   $('notes').value = d.notes || '';
   $('jump').value = index;
   $('prev').disabled = index === 0;
