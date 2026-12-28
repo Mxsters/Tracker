@@ -135,7 +135,11 @@ function set(field, value) {
   save();
   summary();
 }
-const score = d => HABITS.filter(([k]) => d[k] === true).length;
+// Weights are only due on Tuesday, Friday and Sunday (0 = Sunday).
+const WEIGHT_DAYS = [0, 2, 5];
+const habitsFor = i => HABITS.filter(([k]) => k !== 'liftedWeights' || WEIGHT_DAYS.includes(new Date(dateOf(i)).getUTCDay()));
+const score = i => habitsFor(i).filter(([k]) => day(i)[k] === true).length;
+const isPerfect = i => score(i) === habitsFor(i).length;
 const calories = d => {
   const v = MEALS.map(([k]) => d[k]).filter(Number.isFinite);
   return v.length ? v.reduce((a, b) => a + b, 0) : null;
@@ -172,9 +176,9 @@ for (let i = 0; i < COUNT; i++)
   $('jump').add(new Option(`Day ${i + 1} • ${fmt(dateOf(i), {day:'numeric', month:'short'})}`, i));
 
 function summary() {
-  const d = day(index), n = score(d), total = calories(d);
-  $('score').textContent = `${n} / ${HABITS.length}`;
-  $('perfect').hidden = n !== HABITS.length;
+  const d = day(index), n = score(index), due = habitsFor(index).length, total = calories(d);
+  $('score').textContent = `${n} / ${due}`;
+  $('perfect').hidden = n !== due;
   $('totals').hidden = total === null;
   if (total !== null) {
     $('total').textContent = total;
@@ -186,7 +190,11 @@ function summary() {
 function show() {
   const d = day(index);
   $('dayTitle').textContent = `Day ${index + 1} — ${fmt(dateOf(index), {weekday:'short', day:'numeric', month:'short', year:'numeric'})}`;
-  for (const [k] of HABITS) $(k).checked = d[k] === true;
+  const due = habitsFor(index).map(([k]) => k);
+  for (const [k] of HABITS) {
+    $(k).checked = d[k] === true;
+    $(k).closest('.row').hidden = !due.includes(k);
+  }
   for (const [k] of MEALS) $(k).value = Number.isFinite(d[k]) ? d[k] : '';
   $('notes').value = d.notes || '';
   $('jump').value = index;
@@ -198,12 +206,13 @@ function go(i) { document.activeElement.blur(); index = i; show(); scrollTo(0, 0
 
 function statsFor(indexes) {
   const days = indexes.map(day);
-  const checks = days.reduce((a, d) => a + score(d), 0);
+  const checks = indexes.reduce((a, i) => a + score(i), 0);
+  const possible = indexes.reduce((a, i) => a + habitsFor(i).length, 0);
   const cals = days.map(calories).filter(c => c !== null);
   return {
-    count: days.length, checks,
-    perfect: days.filter(d => score(d) === HABITS.length).length,
-    rate: checks / (days.length * HABITS.length),
+    count: days.length, checks, possible,
+    perfect: indexes.filter(isPerfect).length,
+    rate: checks / possible,
     average: cals.length ? Math.trunc(cals.reduce((a, b) => a + b, 0) / cals.length) : null
   };
 }
@@ -216,9 +225,9 @@ function dashboard() {
   const all = statsFor(elapsed);
   let list = elapsed.slice();
   const last = list[list.length - 1];
-  if (dateOf(last) === todayMs() && score(day(last)) < HABITS.length) list.pop();
+  if (dateOf(last) === todayMs() && !isPerfect(last)) list.pop();
   let streak = 0;
-  while (list.length && score(day(list.pop())) === HABITS.length) streak++;
+  while (list.length && isPerfect(list.pop())) streak++;
 
   const months = {};
   for (const i of elapsed) (months[fmt(dateOf(i), {month:'long', year:'numeric'})] ||= []).push(i);
@@ -227,7 +236,7 @@ function dashboard() {
   $('stats').innerHTML =
     '<h2>So far</h2><div class="card">' +
     line('Completion', pct(all.rate)) + line('Perfect Days', `${all.perfect} / ${all.count}`) +
-    line('Current Streak', streak) + line('Checkmarks', `${all.checks} / ${all.count * HABITS.length}`) +
+    line('Current Streak', streak) + line('Checkmarks', `${all.checks} / ${all.possible}`) +
     '</div><h2>Monthly Breakdown</h2><div class="card">' +
     Object.entries(months).map(([name, ids]) => {
       const m = statsFor(ids);
