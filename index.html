@@ -42,6 +42,15 @@ button{white-space:nowrap}
 progress{width:100%;accent-color:var(--accent)}
 .small{font-size:13px;color:var(--dim)}
 #weekMsg{margin:8px 0;padding-bottom:6px}
+details{border-bottom:1px solid var(--line)}
+summary{list-style:none;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+details>summary.row{border:0}
+summary span:first-child::before{content:"▸";display:inline-block;width:18px;color:var(--accent)}
+details[open] summary span:first-child::before{content:"▾"}
+.item{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line)}
+.item input[type=text].name{flex:1;width:0;min-width:0;text-align:left}
+.item input[type=text].cal{width:70px}
 .over{color:#b35c00;font-weight:600}
 @media (prefers-color-scheme:dark){.over{color:#ff9f0a}}
 [hidden]{display:none!important}
@@ -173,14 +182,66 @@ for (const [key, label] of HABITS) {
   box.onchange = () => set(key, box.checked);
   $('habits').append(row(label, box));
 }
+// Each meal is a drop-down of ingredients; the meal total is their sum.
+// Calories typed in before ingredients existed show up as one "Earlier entry".
+function itemsFor(meal) {
+  const d = day(index), list = d.items && d.items[meal];
+  if (Array.isArray(list)) return list;
+  return Number.isFinite(d[meal]) ? [{name:'Earlier entry', cal:d[meal]}] : [];
+}
+function saveItems(meal, list) {
+  const cals = list.map(x => x.cal).filter(Number.isFinite);
+  const total = cals.length ? cals.reduce((a, b) => a + b, 0) : null;
+  const d = data[index + 1] ||= {};
+  (d.items ||= {})[meal] = list;
+  set(meal, total);
+  $(meal).textContent = total === null ? '0' : total;
+}
+function renderMeal(meal) {
+  const list = itemsFor(meal);
+  $(meal).textContent = Number.isFinite(day(index)[meal]) ? day(index)[meal] : '0';
+  $(meal + 'Items').replaceChildren(...list.map((item, n) => {
+    const line = document.createElement('div');
+    line.className = 'item';
+    const name = document.createElement('input');
+    name.type = 'text'; name.className = 'name'; name.placeholder = 'Ingredient';
+    name.value = item.name || '';
+    name.setAttribute('aria-label', 'Ingredient');
+    name.oninput = () => { item.name = name.value; saveItems(meal, list); };
+    const cal = document.createElement('input');
+    cal.type = 'text'; cal.className = 'cal'; cal.inputMode = 'numeric'; cal.placeholder = 'kcal';
+    cal.value = Number.isFinite(item.cal) ? item.cal : '';
+    cal.setAttribute('aria-label', 'Calories');
+    cal.oninput = () => {
+      cal.value = cal.value.replace(/\D/g, '').slice(0, 5);
+      item.cal = cal.value === '' ? null : Number(cal.value);
+      saveItems(meal, list);
+    };
+    const del = document.createElement('button');
+    del.textContent = '✕';
+    del.setAttribute('aria-label', 'Remove ingredient');
+    del.onclick = () => {
+      if ((item.name || Number.isFinite(item.cal)) && !confirm('Remove this ingredient?')) return;
+      list.splice(n, 1);
+      saveItems(meal, list);
+      renderMeal(meal);
+    };
+    line.append(name, cal, del);
+    return line;
+  }));
+}
 for (const [key, label] of MEALS) {
-  const field = document.createElement('input');
-  field.type = 'text'; field.inputMode = 'numeric'; field.placeholder = '0'; field.id = key;
-  field.oninput = () => {
-    field.value = field.value.replace(/\D/g, '').slice(0, 5);
-    set(key, field.value === '' ? null : Number(field.value));
+  const box = document.createElement('details');
+  box.innerHTML = `<summary class="row"><span>${label}</span><span class="val" id="${key}"></span></summary>` +
+    `<div id="${key}Items"></div><button class="add">+ Add ingredient</button>`;
+  box.querySelector('.add').onclick = () => {
+    const list = itemsFor(key);
+    list.push({name:'', cal:null});
+    saveItems(key, list);
+    renderMeal(key);
+    $(key + 'Items').lastElementChild.querySelector('.name').focus();
   };
-  $('meals').append(row(label, field));
+  $('meals').append(box);
 }
 $('notes').oninput = () => set('notes', $('notes').value);
 for (let i = 0; i < COUNT; i++)
@@ -240,14 +301,18 @@ function show() {
     $(k).checked = d[k] === true;
     $(k).closest('.row').hidden = !due.includes(k);
   }
-  for (const [k] of MEALS) $(k).value = Number.isFinite(d[k]) ? d[k] : '';
+  for (const [k] of MEALS) renderMeal(k);
   $('notes').value = d.notes || '';
   $('jump').value = index;
   $('prev').disabled = index === 0;
   $('next').disabled = index === COUNT - 1;
   summary();
 }
-function go(i) { document.activeElement.blur(); index = i; show(); scrollTo(0, 0); }
+function go(i) {
+  document.activeElement.blur(); index = i;
+  for (const box of $('meals').children) box.open = false;
+  show(); scrollTo(0, 0);
+}
 
 function statsFor(indexes) {
   const days = indexes.map(day);
