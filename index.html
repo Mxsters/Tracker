@@ -41,6 +41,9 @@ button{white-space:nowrap}
 .month .top{display:flex;justify-content:space-between;font-weight:600}
 progress{width:100%;accent-color:var(--accent)}
 .small{font-size:13px;color:var(--dim)}
+#weekMsg{margin:8px 0;padding-bottom:6px}
+.over{color:#b35c00;font-weight:600}
+@media (prefers-color-scheme:dark){.over{color:#ff9f0a}}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -64,6 +67,14 @@ progress{width:100%;accent-color:var(--accent)}
       <div class="row"><span>Difference</span><span class="val" id="diff"></span></div>
       <div class="row" id="status"></div>
     </div>
+  </div>
+  <h2 id="weekTitle"></h2>
+  <div class="card">
+    <div class="row"><span>Eaten / Weekly Budget</span><span class="val" id="weekTotal"></span></div>
+    <div class="row"><span id="weekLeftLabel"></span><span class="val" id="weekLeft"></span></div>
+    <div class="row"><span>Days Logged</span><span class="val" id="weekLogged"></span></div>
+    <progress id="weekBar" max="1" value="0"></progress>
+    <p id="weekMsg"></p>
   </div>
   <h2>Notes</h2>
   <div class="card"><textarea id="notes" placeholder="Optional notes"></textarea></div>
@@ -175,7 +186,41 @@ $('notes').oninput = () => set('notes', $('notes').value);
 for (let i = 0; i < COUNT; i++)
   $('jump').add(new Option(`Day ${i + 1} • ${fmt(dateOf(i), {day:'numeric', month:'short'})}`, i));
 
+// Weeks run Monday to Sunday; Day 1 is a Monday. The last week is shorter.
+function weekFor(i) {
+  const first = i - i % 7;
+  const ids = [...Array(Math.min(7, COUNT - first)).keys()].map(n => first + n);
+  const logged = ids.filter(n => calories(day(n)) !== null);
+  const total = logged.reduce((a, n) => a + calories(day(n)), 0);
+  const budget = ids.length * 2000;
+  const missed = ids.some(n => dateOf(n) < todayMs() && calories(day(n)) === null);
+  return {number: first / 7 + 1, first, ids, logged: logged.length, total, budget, missed};
+}
+function weekMessage(w) {
+  if (!w.logged) return 'Log your meals to see how your week is going.';
+  if (w.total > w.budget) return 'Over the weekly budget this time. That happens, and it doesn\'t undo your progress. Every new week is a fresh start.';
+  if (w.logged === w.ids.length) return 'Weekly target hit. Brilliant work!';
+  if (w.missed) return 'Add any days you haven\'t logged to see your true weekly total.';
+  if (w.total <= w.logged * 2000) return 'You\'re on track for the week. Keep it going!';
+  if ((w.budget - w.total) / (w.ids.length - w.logged) >= 1500)
+    return 'A bigger day is fine. You can still hit your weekly target!';
+  return 'It\'s a tight week, and that\'s OK. Don\'t skip meals to make up for it, just carry on as normal.';
+}
+function week() {
+  const w = weekFor(index), over = w.total > w.budget;
+  const short = i => fmt(dateOf(i), {day:'numeric', month:'short'});
+  $('weekTitle').textContent = `Week ${w.number} Calories • ${short(w.first)} to ${short(w.ids[w.ids.length - 1])}`;
+  $('weekTotal').textContent = `${w.total} / ${w.budget}`;
+  $('weekLeftLabel').textContent = over ? 'Over Budget By' : 'Left This Week';
+  $('weekLeft').textContent = Math.abs(w.budget - w.total);
+  $('weekLogged').textContent = `${w.logged} of ${w.ids.length}`;
+  $('weekBar').value = Math.min(1, w.total / w.budget);
+  $('weekMsg').textContent = weekMessage(w);
+  $('weekMsg').className = over ? 'over' : 'good';
+}
+
 function summary() {
+  week();
   const d = day(index), n = score(index), due = habitsFor(index).length, total = calories(d);
   $('score').textContent = `${n} / ${due}`;
   $('perfect').hidden = n !== due;
@@ -184,7 +229,7 @@ function summary() {
     $('total').textContent = total;
     $('diff').textContent = 2000 - total;
     $('status').textContent = total <= 2000 ? 'Calories Hit' : 'Over Target';
-    $('status').className = 'row ' + (total <= 2000 ? 'good' : 'bad');
+    $('status').className = 'row ' + (total <= 2000 ? 'good' : 'over');
   }
 }
 function show() {
@@ -229,6 +274,13 @@ function dashboard() {
   let streak = 0;
   while (list.length && isPerfect(list.pop())) streak++;
 
+  const weeks = [...new Set(elapsed.map(i => i - i % 7))].reverse().map(weekFor).filter(w => w.logged);
+  const weekList = !weeks.length ? '' : '<h2>Weekly Calories</h2><div class="card">' + weeks.map(w =>
+    `<div class="month"><div class="top"><span>Week ${w.number}</span><span>${w.total} / ${w.budget}</span></div>` +
+    `<progress value="${Math.min(1, w.total / w.budget)}" max="1"></progress>` +
+    `<div class="small">${w.logged} of ${w.ids.length} days logged` +
+    (w.logged === w.ids.length && w.total <= w.budget ? ' • Target hit' : '') + '</div></div>').join('') + '</div>';
+
   const months = {};
   for (const i of elapsed) (months[fmt(dateOf(i), {month:'long', year:'numeric'})] ||= []).push(i);
   const pct = r => Math.round(r * 100) + '%';
@@ -237,7 +289,7 @@ function dashboard() {
     '<h2>So far</h2><div class="card">' +
     line('Completion', pct(all.rate)) + line('Perfect Days', `${all.perfect} / ${all.count}`) +
     line('Current Streak', streak) + line('Checkmarks', `${all.checks} / ${all.possible}`) +
-    '</div><h2>Monthly Breakdown</h2><div class="card">' +
+    '</div>' + weekList + '<h2>Monthly Breakdown</h2><div class="card">' +
     Object.entries(months).map(([name, ids]) => {
       const m = statsFor(ids);
       return `<div class="month"><div class="top"><span>${name}</span><span>${pct(m.rate)}</span></div>` +
