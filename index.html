@@ -82,7 +82,7 @@ details[open] summary span:first-child::before{content:"▾"}
     <label class="row" id="stRow"><span>Stone</span><input type="text" id="st" inputmode="numeric" placeholder="0"></label>
     <label class="row" id="lbRow"><span>Pounds</span><input type="text" id="lb" inputmode="decimal" placeholder="0"></label>
   </div>
-  <h2>Calories (Target: 2000)</h2>
+  <h2 id="targetTitle">Calories</h2>
   <div class="card">
     <div id="meals"></div>
     <div id="totals">
@@ -299,13 +299,21 @@ $('notes').oninput = () => set('notes', $('notes').value);
 for (let i = 0; i < COUNT; i++)
   $('jump').add(new Option(`Day ${i + 1} • ${fmt(dateOf(i), {day:'numeric', month:'short'})}`, i));
 
+// Daily calorie target for each week, from Week 1. Weeks after the end of
+// this list keep the last target until they are added.
+const DAILY_TARGETS = [
+  2380,2380,2350,2350,2330,2330,2300,2300,2280,2280,2250,2250,
+  2230,2230,2200,2200,2180,2180,2150,2150,2130,2130,2120,2120
+];
+const targetFor = i => DAILY_TARGETS[Math.min(Math.floor(i / 7), DAILY_TARGETS.length - 1)];
+
 // Weeks run Monday to Sunday; Day 1 is a Monday. The last week is shorter.
 function weekFor(i) {
   const first = i - i % 7;
   const ids = [...Array(Math.min(7, COUNT - first)).keys()].map(n => first + n);
   const logged = ids.filter(n => calories(day(n)) !== null);
   const total = logged.reduce((a, n) => a + calories(day(n)), 0);
-  const budget = ids.length * 2000;
+  const budget = ids.length * targetFor(first);
   const missed = ids.some(n => dateOf(n) < todayMs() && calories(day(n)) === null);
   return {number: first / 7 + 1, first, ids, logged: logged.length, total, budget, missed};
 }
@@ -314,7 +322,7 @@ function weekMessage(w) {
   if (w.total > w.budget) return 'Over the weekly budget this time. That happens, and it doesn\'t undo your progress. Every new week is a fresh start.';
   if (w.logged === w.ids.length) return 'Weekly target hit. Brilliant work!';
   if (w.missed) return 'Add any days you haven\'t logged to see your true weekly total.';
-  if (w.total <= w.logged * 2000) return 'You\'re on track for the week. Keep it going!';
+  if (w.total <= w.logged * targetFor(w.first)) return 'You\'re on track for the week. Keep it going!';
   if ((w.budget - w.total) / (w.ids.length - w.logged) >= 1500)
     return 'A bigger day is fine. You can still hit your weekly target!';
   return 'It\'s a tight week, and that\'s OK. Don\'t skip meals to make up for it, just carry on as normal.';
@@ -334,15 +342,16 @@ function week() {
 
 function summary() {
   week();
+  $('targetTitle').textContent = `Calories (Target: ${targetFor(index)} kcal)`;
   const d = day(index), n = score(index), due = habitsFor(index).length, total = calories(d);
   $('score').textContent = `${n} / ${due}`;
   $('perfect').hidden = n !== due;
   $('totals').hidden = total === null;
   if (total !== null) {
     $('total').textContent = total;
-    $('diff').textContent = 2000 - total;
-    $('status').textContent = total <= 2000 ? 'Calories Hit' : 'Over Target';
-    $('status').className = 'row ' + (total <= 2000 ? 'good' : 'over');
+    $('diff').textContent = targetFor(index) - total;
+    $('status').textContent = total <= targetFor(index) ? 'Calories Hit' : 'Over Target';
+    $('status').className = 'row ' + (total <= targetFor(index) ? 'good' : 'over');
   }
 }
 // Weight is stored in kg and shown in whichever unit is chosen.
