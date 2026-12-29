@@ -77,10 +77,11 @@ details[open] summary span:first-child::before{content:"▾"}
 <section id="track" hidden>
   <h2>Weight</h2>
   <div class="card">
-    <div class="row"><span>Unit</span><select id="unit" aria-label="Weight unit"><option value="kg">kg</option><option value="st">st and lb</option></select></div>
-    <label class="row" id="kgRow"><span>Weight (kg)</span><input type="text" id="kg" inputmode="decimal" placeholder="0"></label>
-    <label class="row" id="stRow"><span>Stone</span><input type="text" id="st" inputmode="numeric" placeholder="0"></label>
-    <label class="row" id="lbRow"><span>Pounds</span><input type="text" id="lb" inputmode="decimal" placeholder="0"></label>
+    <div id="weighIn">
+      <label class="row"><span>Weight (lb)</span><input type="text" id="lb" inputmode="decimal" placeholder="0"></label>
+      <div class="row"><span>In KG</span><span class="val" id="kgValue"></span></div>
+    </div>
+    <div class="row" id="noWeighIn"></div>
   </div>
   <h2 id="targetTitle">Calories</h2>
   <div class="card">
@@ -356,50 +357,43 @@ function summary() {
     $('status').className = 'row ' + (total <= targetFor(index) ? 'good' : 'over');
   }
 }
-// Weight is stored in kg and shown in whichever unit is chosen.
+// Weigh-ins are on Mondays (Day 1 is a Monday), entered in lb and stored in kg.
 const LB_PER_KG = 2.2046226;
-let unit = 'kg';
-try { if (localStorage.getItem(KEY + '_unit') === 'st') unit = 'st'; } catch (e) {}
-function stoneParts(kg) {
-  const lb = Math.round(kg * LB_PER_KG * 10) / 10;
-  return {st: Math.floor(lb / 14), lb: +(lb % 14).toFixed(1)};
-}
-function weightText(kg) {
-  if (unit === 'kg') return `${+kg.toFixed(1)} kg`;
-  const p = stoneParts(kg);
-  return `${p.st} st ${p.lb} lb`;
-}
+const isWeighDay = i => i % 7 === 0;
+const lbText = kg => `${+(kg * LB_PER_KG).toFixed(1)} lb`;
+const kgText = kg => `${+kg.toFixed(1)} kg`;
+const weightText = kg => `${lbText(kg)} (${kgText(kg)})`;
 function changeText(kg) {
-  const size = Math.abs(kg), sign = kg < 0 ? '−' : kg > 0 ? '+' : '';
-  if (unit === 'kg') return `${sign}${+size.toFixed(1)} kg`;
-  const p = stoneParts(size);
-  return sign + (p.st ? `${p.st} st ` : '') + `${p.lb} lb`;
+  const sign = kg < 0 ? '−' : kg > 0 ? '+' : '';
+  return sign + weightText(Math.abs(kg));
+}
+function showKg() {
+  const kg = day(index).weight;
+  $('kgValue').textContent = Number.isFinite(kg) ? kgText(kg) : '—';
 }
 function renderWeight() {
-  const kg = day(index).weight, has = Number.isFinite(kg);
-  $('unit').value = unit;
-  $('kgRow').hidden = unit !== 'kg';
-  $('stRow').hidden = $('lbRow').hidden = unit !== 'st';
-  $('kg').value = has ? +kg.toFixed(1) : '';
-  $('st').value = has ? stoneParts(kg).st : '';
-  $('lb').value = has ? stoneParts(kg).lb : '';
+  const due = isWeighDay(index), kg = day(index).weight;
+  $('weighIn').hidden = !due;
+  $('noWeighIn').hidden = due;
+  if (!due) {
+    const next = index - index % 7 + 7;
+    $('noWeighIn').textContent = next < COUNT
+      ? `Next weigh-in: Monday ${fmt(dateOf(next), {day:'numeric', month:'short'})}`
+      : 'No more weigh-ins this year.';
+    return;
+  }
+  $('lb').value = Number.isFinite(kg) ? +(kg * LB_PER_KG).toFixed(1) : '';
+  showKg();
 }
-const number = id => {
-  const field = $(id);
+$('lb').oninput = () => {
+  const field = $('lb');
   field.value = field.value.replace(/,/g, '.').replace(/[^\d.]/g, '').slice(0, 5);
-  const n = parseFloat(field.value);
-  return Number.isFinite(n) ? n : 0;
-};
-$('kg').oninput = () => set('weight', number('kg') || null);
-$('st').oninput = $('lb').oninput = () => set('weight', (number('st') * 14 + number('lb')) / LB_PER_KG || null);
-$('unit').onchange = () => {
-  unit = $('unit').value;
-  try { localStorage.setItem(KEY + '_unit', unit); } catch (e) {}
-  renderWeight();
+  set('weight', parseFloat(field.value) / LB_PER_KG || null);
+  showKg();
 };
 function weightStats() {
-  const log = [...Array(COUNT).keys()].filter(i => Number.isFinite(day(i).weight));
-  if (!log.length) return '<h2>Weight</h2><div class="card"><p>Add your weight on the Tracker tab to see your progress.</p></div>';
+  const log = [...Array(COUNT).keys()].filter(i => isWeighDay(i) && Number.isFinite(day(i).weight));
+  if (!log.length) return '<h2>Weight</h2><div class="card"><p>Add your Monday weight on the Tracker tab to see your progress.</p></div>';
   const first = day(log[0]).weight, latest = day(log[log.length - 1]).weight;
   const line = (a, b) => `<div class="row"><span>${a}</span><span class="val">${b}</span></div>`;
   return '<h2>Weight</h2><div class="card">' + line('Starting', weightText(first)) + line('Latest', weightText(latest)) +
