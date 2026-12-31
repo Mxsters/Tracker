@@ -146,7 +146,8 @@ const KEY = 'tracker2027_v4';
 const OLD_KEYS = [['tracker2027_v2', -3], ['tracker2027', 4]];
 const HABITS = [
   ['caloriesSteps','Track Calories & 8K Steps'],['noSpendExceptBills','No Spending (Bills Only)'],
-  ['liftedWeights','Lifted Weights'],['water3L','3L of Water'],['walkDog','Walk the Dog'],['brushTeeth','Brush Teeth x2']
+  ['liftedWeights','Lifted Weights'],['water3L','3L of Water'],['walkDog','Walk the Dog'],['brushTeeth','Brush Teeth x2'],
+  ['weighIn','Weigh In']
 ];
 const MEALS = [['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner'],['snacks','Snacks'],['liquids','Liquids']];
 const DAY = 86400000;
@@ -194,6 +195,8 @@ const caloriesAndStepsMet = d => calories(d) !== null && d.steps >= STEP_HABIT;
 function set(field, value) {
   const d = data[index + 1] ||= {}, was = caloriesAndStepsMet(d);
   d[field] = value;
+  // Entering a weight ticks the weigh-in habit; clearing it unticks.
+  if (field === 'weight') $('weighIn').checked = d.weighIn = Number.isFinite(value);
   // Only change the tick when that changes, so a manual tick is left alone.
   if (caloriesAndStepsMet(d) !== was) {
     d.caloriesSteps = !was;
@@ -205,7 +208,8 @@ function set(field, value) {
 // Weights are only due, and showers joined to teeth, on Tuesday, Friday and Sunday (0 = Sunday).
 const WEIGHT_DAYS = [0, 2, 5];
 const WEIGHT_DAY_HABITS = ['liftedWeights'];
-const habitsFor = i => HABITS.filter(([k]) => !WEIGHT_DAY_HABITS.includes(k) || WEIGHT_DAYS.includes(new Date(dateOf(i)).getUTCDay()));
+const habitsFor = i => HABITS.filter(([k]) => (k !== 'weighIn' || dow(i) === 0) &&
+  (!WEIGHT_DAY_HABITS.includes(k) || WEIGHT_DAYS.includes(new Date(dateOf(i)).getUTCDay())));
 const score = i => habitsFor(i).filter(([k]) => day(i)[k] === true).length;
 const isPerfect = i => score(i) === habitsFor(i).length;
 const calories = d => {
