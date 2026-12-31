@@ -145,9 +145,8 @@ const KEY = 'tracker2027_v4';
 // Data saved under earlier start dates, and how far to move its day numbers.
 const OLD_KEYS = [['tracker2027_v2', -3], ['tracker2027', 4]];
 const HABITS = [
-  ['calories2000','Track Calories'],['walk6Miles','8K Steps'],['noTakeaways','No Takeaways'],
-  ['noSpendExceptBills','No Spending (Bills Only)'],
-  ['liftedWeights','Lifted Weights'],['water3L','3L of Water'],['walkDog','Walk the Dog'],['showerDaily','Shower'],['brushTeeth','Brush Teeth x2']
+  ['caloriesSteps','Track Calories & 8K Steps'],['noSpendExceptBills','No Spending (Bills Only)'],
+  ['liftedWeights','Lifted Weights'],['water3L','3L of Water'],['walkDog','Walk the Dog'],['brushTeeth','Brush Teeth x2']
 ];
 const MEALS = [['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner'],['snacks','Snacks'],['liquids','Liquids']];
 const DAY = 86400000;
@@ -189,14 +188,23 @@ function save() {
 }
 
 const day = i => data[i + 1] || {};
+// Calories logged plus 8,000 steps ticks the combined habit.
+const STEP_HABIT = 8000;
+const caloriesAndStepsMet = d => calories(d) !== null && d.steps >= STEP_HABIT;
 function set(field, value) {
-  (data[index + 1] ||= {})[field] = value;
+  const d = data[index + 1] ||= {}, was = caloriesAndStepsMet(d);
+  d[field] = value;
+  // Only change the tick when that changes, so a manual tick is left alone.
+  if (caloriesAndStepsMet(d) !== was) {
+    d.caloriesSteps = !was;
+    $('caloriesSteps').checked = !was;
+  }
   save();
   summary();
 }
-// Weights and the shower are only due on Tuesday, Friday and Sunday (0 = Sunday).
+// Weights are only due, and showers joined to teeth, on Tuesday, Friday and Sunday (0 = Sunday).
 const WEIGHT_DAYS = [0, 2, 5];
-const WEIGHT_DAY_HABITS = ['liftedWeights', 'showerDaily'];
+const WEIGHT_DAY_HABITS = ['liftedWeights'];
 const habitsFor = i => HABITS.filter(([k]) => !WEIGHT_DAY_HABITS.includes(k) || WEIGHT_DAYS.includes(new Date(dateOf(i)).getUTCDay()));
 const score = i => habitsFor(i).filter(([k]) => day(i)[k] === true).length;
 const isPerfect = i => score(i) === habitsFor(i).length;
@@ -436,17 +444,10 @@ function weightStats() {
     log.slice().reverse().map(i => line(fmt(dateOf(i), {day:'numeric', month:'short'}), weightText(day(i).weight))).join('') + '</div>';
 }
 
-// Entering 8,000 steps ticks the habit.
-const STEP_HABIT = 8000;
 $('steps').oninput = () => {
   const field = $('steps');
   field.value = field.value.replace(/\D/g, '').slice(0, 6);
-  const before = day(index).steps || 0, after = Number(field.value);
-  // Only change the tick when crossing 8,000, so a manual tick is left alone.
-  if (after >= STEP_HABIT) set('walk6Miles', true);
-  else if (before >= STEP_HABIT) set('walk6Miles', false);
-  set('steps', field.value === '' ? null : after);
-  $('walk6Miles').checked = day(index).walk6Miles === true;
+  set('steps', field.value === '' ? null : Number(field.value));
 };
 
 // One walking quest per month: [from, to, step target].
@@ -494,6 +495,9 @@ function show() {
     $(k).checked = d[k] === true;
     $(k).closest('.row').hidden = !due.includes(k);
   }
+  // Showers are on weights days, so they share the teeth habit then.
+  $('brushTeeth').previousElementSibling.textContent =
+    due.includes('liftedWeights') ? 'Shower & Brush Teeth x2' : 'Brush Teeth x2';
   for (const [k] of MEALS) renderMeal(k);
   $('waterCustom').value = '';
   renderWater();
