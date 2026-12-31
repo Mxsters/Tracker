@@ -129,9 +129,9 @@ details[open] summary span:first-child::before{content:"▾"}
 </nav>
 
 <script>
-const KEY = 'tracker2027_v3';
-// Earlier start dates, and how many days each was before today's Day 1.
-const OLD_KEYS = [['tracker2027_v2', 7], ['tracker2027', 14]];
+const KEY = 'tracker2027_v2';
+// Data saved when Day 1 was 28 December 2026, seven days before today's Day 1.
+const OLD_KEY = 'tracker2027';
 const HABITS = [
   ['calories2000','Track Calories'],['walk6Miles','8K Steps'],['noTakeaways','No Takeaways'],
   ['noSpendExceptBills','No Money Spent (Unless Bills)'],['trackedSpending','Tracked Any Spending'],
@@ -139,7 +139,7 @@ const HABITS = [
 ];
 const MEALS = [['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner'],['snacks','Snacks'],['liquids','Liquids']];
 const DAY = 86400000;
-const START = Date.UTC(2027,0,11);
+const START = Date.UTC(2027,0,4);
 const COUNT = (Date.UTC(2027,11,31) - START) / DAY + 1;
 const $ = id => document.getElementById(id);
 const dateOf = i => START + i * DAY;
@@ -148,19 +148,16 @@ const todayMs = () => { const n = new Date(); return Date.UTC(n.getFullYear(), n
 const todayIndex = () => Math.min(COUNT - 1, Math.max(0, (todayMs() - START) / DAY));
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
-// Move days saved under an earlier start date onto today's numbering.
-const shiftDays = (old, by) => Object.fromEntries(Object.entries(old)
-  .filter(([k]) => +k > by && +k - by <= COUNT).map(([k, v]) => [+k - by, v]));
+// Move days numbered from 28 December onto the new numbering, dropping that first week.
+const fromOld = old => Object.fromEntries(Object.entries(old)
+  .filter(([k]) => +k > 7 && +k - 7 <= COUNT).map(([k, v]) => [+k - 7, v]));
 function load() {
-  let raw = null, key = KEY, by = 0;
+  let raw = null, key = KEY;
   try {
     raw = localStorage.getItem(KEY);
-    for (const [oldKey, days] of OLD_KEYS) {
-      if (raw !== null) break;
-      raw = localStorage.getItem(oldKey); key = oldKey; by = days;
-    }
+    if (raw === null) { key = OLD_KEY; raw = localStorage.getItem(OLD_KEY); }
     const d = JSON.parse(raw || '{}');
-    if (isObject(d)) return shiftDays(d, by);
+    if (isObject(d)) return key === OLD_KEY ? fromOld(d) : d;
   } catch (e) {}
   try { if (raw) localStorage.setItem(key + '_backup', raw); } catch (e) {}
   return {};
@@ -310,10 +307,10 @@ $('notes').oninput = () => set('notes', $('notes').value);
 for (let i = 0; i < COUNT; i++)
   $('jump').add(new Option(`Day ${i + 1} • ${fmt(dateOf(i), {day:'numeric', month:'short'})}`, i));
 
-// Average daily calories for each week from 11 January. Weekdays are 100 below
+// Average daily calories for each week from 4 January. Weekdays are 100 below
 // the average and weekend days 250 above, so each weekly total is unchanged.
 const DAILY_TARGETS = [
-  2350,2350,2330,2330,2300,2300,2280,2280,2250,2250,2230,
+  2380,2350,2350,2330,2330,2300,2300,2280,2280,2250,2250,2230,
   2230,2200,2200,2180,2180,2150,2150,2130,2130,2120,2120,2100,2100,
   2100,2080,2080,2080,2060,2060,2060,2040,2040,2040,2020,2020,2020,
   2000,2000,2000,1980,1980,1980,1960,1960,1960,1950,1950,1950,1950,
@@ -460,7 +457,7 @@ function dashboard() {
 function habitStats() {
   const elapsed = [...Array(COUNT).keys()].filter(i => dateOf(i) <= todayMs());
   if (!elapsed.length) {
-    $('stats').innerHTML = '<div class="card"><p>Your stats will appear from 11 January 2027.</p></div>';
+    $('stats').innerHTML = '<div class="card"><p>Your stats will appear from 4 January 2027.</p></div>';
     return;
   }
   const all = statsFor(elapsed);
@@ -514,7 +511,7 @@ for (const [section, button] of Object.entries(TABS)) $(button).onclick = () => 
 
 $('backup').onclick = async () => {
   const name = `tracker-backup-${new Date(todayMs()).toISOString().slice(0, 10)}.json`;
-  const file = new File([JSON.stringify({version: 3, days: data})], name, {type:'application/json'});
+  const file = new File([JSON.stringify({version: 2, days: data})], name, {type:'application/json'});
   if (navigator.canShare && navigator.canShare({files:[file]})) {
     try { await navigator.share({files:[file]}); return; }
     catch (e) { if (e.name === 'AbortError') return; }
@@ -528,7 +525,7 @@ $('file').onchange = async () => {
   if (!file) return;
   try {
     let d = JSON.parse(await file.text());
-    if (isObject(d)) d = d.version === 3 ? d.days : d.version === 2 ? shiftDays(d.days, 7) : shiftDays(d, 14);
+    if (isObject(d)) d = d.version === 2 ? d.days : fromOld(d); // older backups count from 28 December
     const ok = isObject(d) && Object.entries(d).every(([k, v]) => +k >= 1 && +k <= COUNT && isObject(v));
     if (!ok) throw new Error('not a backup');
     if (confirm('Replace everything on this phone with this backup?')) {
