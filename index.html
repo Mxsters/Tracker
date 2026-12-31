@@ -525,6 +525,8 @@ $('file').onchange = async () => {
   if (!file) return;
   try {
     let d = JSON.parse(await file.text());
+    // A version 3 backup was made while Day 1 was briefly 11 January.
+    if (isObject(d) && d.version === 3) d = {version: 2, days: Object.fromEntries(Object.entries(d.days).map(([k, v]) => [+k + 7, v]))};
     if (isObject(d)) d = d.version === 2 ? d.days : fromOld(d); // older backups count from 28 December
     const ok = isObject(d) && Object.entries(d).every(([k, v]) => +k >= 1 && +k <= COUNT && isObject(v));
     if (!ok) throw new Error('not a backup');
